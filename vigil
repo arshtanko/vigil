@@ -1,0 +1,6 @@
+#!/bin/zsh
+# The vigil command from source: builds on first run and after edits
+cd "${0:A:h}/" >/dev/null || exit; root=$PWD; cd - >/dev/null
+bin=$root/.build/release/Vigil
+if [[ ! -x $bin || -n $(find "$root/Sources" -newer "$bin" -name '*.swift' -print -quit) ]]; then swift build -c release --product Vigil --package-path "$root" >&2 || exit; fi
+exec "$bin" "$@"

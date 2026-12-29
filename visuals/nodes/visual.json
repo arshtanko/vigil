@@ -1,0 +1,9 @@
+{
+  "api": 1,
+  "id": "nodes",
+  "name": "Nodes",
+  "background": "#07090d",
+  "settings": {
+    "palette": "Aurora"
+  }
+}

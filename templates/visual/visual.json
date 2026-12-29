@@ -1,0 +1,7 @@
+{
+  "api": 1,
+  "id": "template",
+  "name": "My visual",
+  "background": "#14161a",
+  "settings": { "accent": "#ffb454" }
+}

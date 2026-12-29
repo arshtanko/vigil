@@ -1,0 +1,5 @@
+{
+  "id": "template",
+  "name": "My agent",
+  "command": ["./adapter.py"]
+}
