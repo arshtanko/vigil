@@ -1,6 +1,6 @@
 ---
 name: vigil-connect
-description: Connects one more AI agent (Codex, Antigravity, OpenCode, Cursor, or your own) to the Vigil screen by writing and checking an adapter. Use when asked to "connect Codex to Vigil", "show my agents on the Vigil screen", "write a Vigil adapter", or «подключи Codex к Vigil», «покажи моих агентов на экране Vigil», «напиши адаптер Vigil». Not needed for Claude Code, which is already connected. For the screen's look, use vigil-visual.
+description: Connects one more AI agent (Windsurf, Zed, Devin, or your own) to the Vigil screen by writing and checking an adapter. Use when asked to "connect X to Vigil", "show my agents on the Vigil screen", "write a Vigil adapter", or «подключи X к Vigil», «покажи моих агентов на экране Vigil», «напиши адаптер Vigil». Not needed for harnesses that are already built in (Claude Code, Antigravity, Codex, OpenCode, Gemini CLI, Cursor, Cline, Roo Code, Goose, Pi, Copilot CLI, Hermes, Aider) unless you want to replace one with a custom adapter. For the screen's look, use vigil-visual.
 ---
 
 # Connect an agent to Vigil
@@ -28,23 +28,24 @@ Read only what you need for the name, state and links. Don't open files with key
 ## 3. Write the adapter
 
 ```bash
-"$V" new adapter codex
+"$V" new adapter my-agent
 ```
 
-The command creates the folder `~/Library/Application Support/Vigil/adapters/codex` with a working Python example. Replace the `agents()` function in it.
+The command creates the folder `~/Library/Application Support/Vigil/adapters/my-agent` with a working Python example. Replace the `agents()` function in it.
 
 The most common mistakes:
 
 - **Finished or waiting.** `asking` — only if the agent is stopped by a question or a permission request. Turn finished — `done`. Turn finished, but a build or a subagent is still running in the background — `waiting`.
 - **When it finished.** `endedAt` is the time of the last message. The file's date is not suitable: programs update it when the chat is merely opened.
 - **The process died.** The log of a closed or crashed session may stop at "working". Check whether the process is still alive.
-- **Subagent or fork.** Whoever the agent started itself — `parent`. A copy of a chat that the person works on separately — `fork`, with the `id` of the original chat in it. Look in the session data for a field that links to the original. If there is no such field, don't guess from the name; leave the chat independent.
+- **Subagent or fork.** Whoever the agent started itself — `parent`. A copy of a chat that the person works on separately — `fork`, with the `id` of the original chat in it. Look in the session data for a field that links to the original. If there is no such field, don't guess from the name; leave the chat independent. Don't set both: with `parent`, `fork` is ignored.
+- **Prefixes in ids.** Give `id`, `parent` and `fork` exactly as the agent stores them. Vigil adds the adapter's name itself; if you add it too, the links break.
 - **Where a click leads.** Best is an app link, then a terminal tab (`pid`), and as a last resort a resume command (`run`).
 
 ## 4. Check
 
 ```bash
-"$V" check codex
+"$V" check my-agent
 "$V" agents
 ```
 

@@ -36,5 +36,8 @@
  "after a day": "через добу",
  "Keep open chats": "Не прибирати відкриті чати",
  "waiting for a background process": "чекає на фоновий процес",
- "forked from “{0}”": "відгалуження від «{0}»"
+ "forked from “{0}”": "відгалуження від «{0}»",
+ "Harnesses": "Харнеси",
+ "Enable all": "Увімкнути всі",
+ "Disable all": "Вимкнути всі"
 }

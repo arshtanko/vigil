@@ -3,10 +3,12 @@ import Foundation
 /// ~/Library/Application Support/Vigil/config.json. Any field may be omitted
 public struct Config {
   public var hotkey = "ctrl+alt+l", visual = "nodes", keepHours = 3.0, fadeMinutes = 20.0, keepOpen = false
+  public var disabledAdapters: Set<String> = []
   public var settings: [String: [String: Any]] = [:]
 
   /// A finished agent always fades before it disappears
   public var fadeSeconds: Double { min(fadeMinutes * 60, keepHours * 3600 * 0.8) }
+  public func isAdapterEnabled(_ id: String) -> Bool { !disabledAdapters.contains(id) }
 
   public init() {}
   public init(_ file: URL) {
@@ -16,6 +18,7 @@ public struct Config {
     if let v = (d["keepHours"] as? NSNumber)?.doubleValue, v > 0 { keepHours = v }
     if let v = (d["fadeMinutes"] as? NSNumber)?.doubleValue, v > 0 { fadeMinutes = v }
     if let v = d["keepOpen"] as? Bool { keepOpen = v }
+    if let v = d["disabledAdapters"] as? [String] { disabledAdapters = Set(v) }
     settings = d["settings"] as? [String: [String: Any]] ?? [:]
   }
 

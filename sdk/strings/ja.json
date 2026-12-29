@@ -36,5 +36,8 @@
  "after a day": "1日後",
  "Keep open chats": "開いているチャットを残す",
  "waiting for a background process": "バックグラウンドプロセスを待機中",
- "forked from “{0}”": "「{0}」からの分岐"
+ "forked from “{0}”": "「{0}」からの分岐",
+ "Harnesses": "ハーネス",
+ "Enable all": "すべて有効にする",
+ "Disable all": "すべて無効にする"
 }

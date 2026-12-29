@@ -7,7 +7,7 @@
       'Aurora': [[.1, .36, 1], [.2, .15, .95], [.05, .86, .66], [.04, .52, .95]], 'Ice': [[.08, .28, 1], [.12, .14, .8], [.32, .8, 1], [.08, .48, 1]], 'Pearl': [[.3, .44, .82], [.26, .3, .66], [.5, .88, .94], [.3, .6, .84]],
     }, ASK = [1, .4, .035], ASK2 = [1, .24, .02], ERR = [1, .06, .05], ERR2 = [.75, .01, .06], DONE = [.72, .9, 1];
     // Color is state only. Alarm colors switch on fast, so there are no in-between shades
-    const tint = (a, P) => { const w = Math.max(smooth(.16, .9, a.act), a.hollow * .42), q = smooth(0, .3, a.ask), e = smooth(0, .3, a.err), d = smooth(0, .8, a.done); return [mix3(mix3(mix3(mix3(P[0], P[2], w), DONE, d * .8), ASK, q), ERR, e), mix3(mix3(mix3(mix3(P[1], P[3], w), DONE, d * .55), ASK2, q), ERR2, e)]; };
+    const HUB = [[.95, .13, .62], [.52, .07, .88]], tint = (a, P) => { if (a.hub) return HUB; /* the project root is not an agent: the same ball, but in a color no state has */ const w = Math.max(smooth(.16, .9, a.act), a.hollow * .42), q = smooth(0, .3, a.ask), e = smooth(0, .3, a.err), d = smooth(0, .8, a.done); return [mix3(mix3(mix3(mix3(P[0], P[2], w), DONE, d * .8), ASK, q), ERR, e), mix3(mix3(mix3(mix3(P[1], P[3], w), DONE, d * .55), ASK2, q), ERR2, e)]; };
     if (!K) return { resize() {}, draw(c, G, S) {
       c.fillStyle = '#07090d'; c.fillRect(0, 0, G.W, G.H); const css = (q) => `rgb(${q.map((v) => Math.round(Math.pow(clamp(v), 1 / 2.2) * 255))})`, P = PAL[G.o.palette] || PAL['Aurora'];
       for (const a of S.A) { const q = css(tint(a, P)[0]); if (a.parent) { c.globalAlpha = .06 + .2 * a.heat; c.strokeStyle = q; c.beginPath(); c.moveTo(a.parent.sx, a.parent.sy); c.lineTo(a.sx, a.sy); c.stroke(); } }
@@ -79,7 +79,7 @@ void main(){px=ppx/A.z;sd=A.w;heat=B.x;act=C.z;float base=B.y,front=B.z,dis=C.x,
         G.len = (a) => Math.max(1, (Math.hypot(a.sx - a.parent.sx, a.sy - a.parent.sy) + Math.hypot(a.qx - a.parent.sx, a.qy - a.parent.sy) + Math.hypot(a.sx - a.qx, a.sy - a.qy)) / 2);
         const vein = [], line = [], bead = [], orb = [], top = [], thread = [], drop = []; let N = 0;
         for (const a of A) { const k = a.act + a.hollow * 3 + a.ask * 7 + a.err * 13 + a.done * 29; if (a.cp !== P || Math.abs(k - a.ck) > .003) { [a.c1, a.c2] = tint(a, P); a.ck = k; a.cp = P; } a.lm = a.root.lum; }
-        for (const s of G.lamps || []) { const h = s.a; if (!h || N >= NL) continue; const big = s.sub > 10 && !sheet; LP.set([h.sx, h.sy, h.heat * h.heat * h.lm * (sheet ? .4 : big ? .8 : 1), big ? Math.max(h.rs, 115 * z) : h.rs], N * 4); LC.set([...mix3(h.c1, h.c2, .4), 0], N * 4); N++; }
+        for (const s of G.lamps || []) { const h = s.a; if (!h || N >= NL) continue; const big = s.sub > 10 && !sheet; LP.set([h.sx, h.sy, h.heat * h.heat * h.lm * (sheet ? .4 : big ? .8 : 1) * (h.hub ? .6 : 1), big ? Math.max(h.rs, 115 * z) : h.rs], N * 4); LC.set([...mix3(h.c1, h.c2, .4), 0], N * 4); N++; }
         const show = A.filter((a) => !out(a.sx, a.sy, a.rs * 2.5 + 30)).sort((p, q) => p.rs - q.rs), from = show.length - 240, orbs = show.length - 14;
         const lead = (a) => { const l = []; for (const q of pulses) if (q.a === a) l.push(q); return l; };
         for (const a of A) {
@@ -102,9 +102,9 @@ void main(){px=ppx/A.z;sd=A.w;heat=B.x;act=C.z;float base=B.y,front=B.z,dis=C.x,
         for (const b of bits) top.push(b.x, b.y, 1, 0, b.w * 1.4, b.w * 1.4, 0, 1.1 * (1 - b.l), .5, .75, 1, 0);
         show.forEach((a, i) => {
           if (a.rs < .3) return; const vis = a.lm * (a.st === 'gone' && a.rs < 11 ? 1 - smooth(0, .9, a.dis) : 1), d = i < from ? 0 : smooth(7, 11, a.rs), form = a.ask > a.err ? a.ask : -a.err;
-          if (d < 1) bead.push(a.sx, a.sy, a.rs, vis * (1 - d), ...mix3(a.c1, a.c2, .4), a.heat, a.hollow - a.queue, form, a.sd % 1, 0);
+          if (d < 1) bead.push(a.sx, a.sy, a.rs, vis * (1 - d), ...mix3(a.c1, a.c2, .4), a.heat, (a.hub ? 0 : a.hollow) - a.queue, form, a.sd % 1, 0);
           if (d > 0) { let X = 0, Y = 0, s = 0; for (let j = 0; j < N; j++) { const dx = LP[j * 4] - a.sx, dy = LP[j * 4 + 1] - a.sy, q = Math.hypot(dx, dy); if (q < 2) continue; const k = LP[j * 4 + 2] * LP[j * 4 + 3] ** 2 * 5 / (q * q + LP[j * 4 + 3] ** 2); s += k; X += dx / q * k; Y += dy / q * k; }
-            s = Math.min(1, s / Math.max(400, a.rs * a.rs)); const m = Math.hypot(X, Y) || 1; orb.push(a.sx, a.sy, a.rs, a.sd, a.heat, a.base, a.front, a.from, a.dis, a.flash, sheet || i >= orbs ? a.act * smooth(15, 24, a.rs) : 0, a.spin, ...a.c1, a.hollow - a.queue, ...a.c2, vis * d, form, X / m * s, Y / m * s, s); }
+            s = Math.min(1, s / Math.max(400, a.rs * a.rs)); const m = Math.hypot(X, Y) || 1; orb.push(a.sx, a.sy, a.rs, a.sd, a.heat, a.base, a.front, a.from, a.dis, a.flash, sheet || i >= orbs ? a.act * smooth(15, 24, a.rs) : 0, a.spin, ...a.c1, (a.hub ? 0 : a.hollow) - a.queue, ...a.c2, vis * d, form, X / m * s, Y / m * s, s); }
         });
         gl.disable(gl.BLEND); K.into(smoke); pSmoke({ res, t: G.t }); K.full(); K.begin(); pBack({ res, smoke: smoke.t, L: LP, C: LC, iN: N }); K.full(); K.blend(); const u = { res, t: G.t, px: G.px, ppx: G.px };
         pVein(u); bVein(vein); pLine({ ...u, t: G.flow || 0 }); bLine(line); pNeck(u); bNeck(thread); pDot(u); bDot(drop); pBead(u); bBead(bead); pOrb(u); bOrb(orb); pDot(u); bDot(top);

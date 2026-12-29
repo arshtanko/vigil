@@ -24,8 +24,8 @@ void main(){vec2 p=vec2(uv.x,1.-uv.y)*res;float h=H(p);vec3 n=normalize(vec3(h-H
     // E: opening into a bowl, crack, ring, gold seam. F: grain, visibility, settling
     const pBall = K.prog(VS(6, `out vec2 u;flat out vec4 A,B,C,D,E,F;void main(){${CORNER}u=s*2.05;A=a0;B=a1;C=a2;D=a3;E=a4;F=a5;gl_Position=at(a0.xy+u*a0.z);}`), SUN.replace('const vec2 D=', 'const vec2 SH=') + `in vec2 u;flat in vec4 A,B,C,D,E,F;uniform float px;out vec4 o;
 vec3 lit(vec3 N,vec3 b,float gz,float sd){float d=max(0.,(dot(N,S)+.18)/1.18);vec3 c=b*(vec3(.30,.325,.35)*(.45+.55*N.z)+vec3(.86,.84,.79)*d*d*(1.6-.6*d)+vec3(.20,.195,.18)*pow(1.-N.z,2.)*max(0.,.6-dot(N,S)));
- vec3 R=2.*N.z*N-vec3(0,0,1);vec2 w=(R.xy/(R.z+1.35)-vec2(-.36,-.44));w=mat2(.92,-.39,.39,.92)*w;float win=smoothstep(.155,.125,abs(w.x))*smoothstep(.115,.09,abs(w.y));win*=.55+.45*smoothstep(.006,.016,abs(w.x));float fr=pow(1.-N.z,4.);
- c+=gz*(win*vec3(.85,.88,.9)*.62+fr*vec3(.62,.66,.68)*.42+pow(max(0.,dot(N,normalize(S+vec3(0,0,1)))),22.)*.10);c+=(1.-gz)*pow(max(0.,dot(N,normalize(S+vec3(0,0,1)))),7.)*.045;return c;}
+ vec3 R=2.*N.z*N-vec3(0,0,1);vec2 w=(R.xy/(R.z+1.35)-vec2(-.36,-.44));w=mat2(.92,-.39,.39,.92)*w;float q=dot(w*vec2(5.6,7.4),w*vec2(5.6,7.4)),win=exp(-q*.75)*.40+exp(-q*3.6)*.75;float fr=pow(1.-N.z,4.);
+ c+=gz*(win*vec3(.88,.89,.88)*.62+fr*vec3(.62,.66,.68)*.42+pow(max(0.,dot(N,normalize(S+vec3(0,0,1)))),22.)*.10);c+=(1.-gz)*pow(max(0.,dot(N,normalize(S+vec3(0,0,1)))),7.)*.045;return c;}
 vec3 skin(float ty,vec3 b,float gz,vec3 N,vec3 M,float sd){vec3 p=M*2.4+sd;
  if(ty>.5&&ty<1.5){b*=.93+.14*n3(p*9.);N=normalize(N+(vec3(n3(p*22.),n3(p*22.+5.),n3(p*22.+9.))-.5)*.10);}
  else if(ty>1.5){float f=n3(p*1.3+n3(p*3.)*1.6);b=mix(b*.62,b*1.55+vec3(.015,.03,.03),smoothstep(.25,.85,f*.65+M.z*.35));b=mix(b,vec3(.60,.62,.55),smoothstep(.80,.88,n3(p*11.))*.35);}
@@ -59,9 +59,10 @@ void main(){float R=A.z,cap=A.w,sd=F.x,fl=F.z,e=px*.9/R,bw=E.x,cr=E.y,rg=E.z,au=
 
     // ── Transformations ───────────────────────────────────────────────────
     // Each state's glaze: color, gloss, pattern (1 biscuit, 2 stone); time — seconds to cover the sphere, way — how it flows
+    // hub — the project root: not an agent, so its blue is not used by any state; rest — the same root when everyone has finished
     const MAT = {
       clay: { c: [.62, .635, .61], g: .25, k: 0 }, think: { c: [.43, .53, .60], g: 0, k: 1, time: .85, way: 0 }, tool: { c: [.035, .125, .135], g: 1, k: 2, time: .95, way: 0 }, wait: { c: [.80, .80, .775], g: .8, k: 0, time: .8, way: 0 },
-      ask: { c: ASK, g: 1, k: 0, time: .6, way: 1 }, err: { c: [.27, .028, .022], g: .7, k: 0, time: .8, way: 2 }, done: { c: [.82, .82, .79], g: .9, k: 0, time: 1.3, way: 0 },
+      ask: { c: ASK, g: 1, k: 0, time: .6, way: 1 }, hub: { c: [.022, .085, .40], g: 1, k: 0, time: 1, way: 0 }, rest: { c: [.27, .345, .49], g: .45, k: 0, time: 1.3, way: 0 }, err: { c: [.27, .028, .022], g: .7, k: 0, time: .8, way: 2 }, done: { c: [.82, .82, .79], g: .9, k: 0, time: 1.3, way: 0 },
     };
     const ease = (x) => x * x * (3 - 2 * x), flat = (st) => st === 'dark' || st === 'gone', near = (v, to, d) => v < to ? Math.min(to, v + d) : Math.max(to, v - d);
     // Spring with frequency w and damping z: the bowl opens without bounce, the ring and hop bounce
@@ -69,18 +70,18 @@ void main(){float R=A.z,cap=A.w,sd=F.x,fl=F.z,e=px*.9/R,bw=E.x,cr=E.y,rg=E.z,au=
     // What the sphere is covered with now. A finished one gradually loses color and blends into the plaster
     const coat = (m, sink) => sink ? { ...m, c: m.c.map((q, i) => lerp(q, MAT.clay.c[i], sink)), g: lerp(m.g, MAT.clay.g, sink) } : m;
     const morph = (a, fade, dt) => {
-      let k = a.clay; const old = a.grow >= 1;
-      if (!k) { const st = a.st, m = MAT[flat(st) || st === 'queue' ? 'clay' : st]; k = a.clay = { st: old ? st : 'queue', from: old ? m : MAT.clay, to: old ? m : MAT.clay, m: 1, way: 0, time: 1, rise: old && st !== 'queue' ? 1 : 0, flat: flat(st) ? 1 : 0, crack: st === 'err' && old ? 1 : 0, gold: 0, jolt: 0, sink: 0, bowl: old && st === 'wait' ? 1 : 0, vbowl: 0, ring: old && st === 'ask' ? 1 : 0, vring: 0, pop: 1, vpop: 0, h: st === 'wait' ? .62 : st === 'ask' ? 1.15 : 1 }; }
+      let k = a.clay; const old = a.grow >= 1, wait = a.st === 'wait' && !a.hub, flat = (st) => st === 'gone' || st === 'dark' && !a.hub, of = (st) => !a.hub ? MAT[st] : st === 'dark' ? MAT.rest : st === 'gone' ? null : MAT.hub;
+      if (!k) { const st = a.st, m = flat(st) || st === 'queue' ? MAT.clay : of(st); k = a.clay = { st: old ? st : 'queue', from: old ? m : MAT.clay, to: old ? m : MAT.clay, m: 1, way: 0, time: 1, rise: old && st !== 'queue' ? 1 : 0, flat: flat(st) ? 1 : 0, crack: st === 'err' && old ? 1 : 0, gold: 0, jolt: 0, sink: 0, bowl: old && wait ? 1 : 0, vbowl: 0, ring: old && st === 'ask' ? 1 : 0, vring: 0, pop: 1, vpop: 0, h: wait ? .62 : st === 'ask' ? 1.15 : 1 }; }
       if (k.st !== a.st && (k.m >= 1 || flat(a.st))) {
-        const was = k.st, st = a.st, m = MAT[st]; k.st = st;
+        const was = k.st, st = a.st, m = of(st); k.st = st;
         if (m) { k.from = flat(was) ? MAT.clay : coat(k.to, k.sink); k.to = m; k.sink = 0; k.m = k.from.c === m.c ? 1 : 0; k.way = m.way; k.time = m.time; }
         if (st === 'ask') k.vpop += 3.4; else if (flat(was) && m) k.vpop += 1.7; else if (st === 'done') k.vpop -= 1.1; else if (st === 'err') k.jolt = 1;
         if (was === 'err' && m) k.gold = 1.0001;
       }
       const st = k.st; k.m = Math.min(1, k.m + dt / k.time * (a.st !== st ? 2.6 : 1)); k.sink = st === 'done' ? .7 * clamp(a.t / fade) : flat(st) ? near(k.sink, 1, dt / 1.2) : 0;
       k.rise = near(k.rise, st === 'queue' ? 0 : 1, dt / .9); k.flat = near(k.flat, flat(st) ? 1 : 0, dt / (flat(st) ? 1.6 : .7)); k.crack = near(k.crack, st === 'err' ? 1 : 0, dt / (st === 'err' ? .95 : .6)); if (k.gold && !k.crack) k.gold = Math.max(0, k.gold - dt / 2.4); k.jolt = Math.max(0, k.jolt - dt / .5);
-      spring(k, 'bowl', st === 'wait' ? 1 : 0, 6.5, 1, dt); spring(k, 'ring', st === 'ask' ? 1 : 0, st === 'ask' ? 9 : 13, st === 'ask' ? .42 : 1, dt); spring(k, 'pop', 1, 13, .34, dt);
-      k.h += ((st === 'wait' ? .62 : st === 'done' ? lerp(1, .3, k.sink / .7) : flat(st) ? .1 : st === 'ask' ? 1.15 : 1) - k.h) * (1 - Math.exp(-dt * 5)); return k;
+      spring(k, 'bowl', st === 'wait' && !a.hub ? 1 : 0, 6.5, 1, dt); spring(k, 'ring', st === 'ask' ? 1 : 0, st === 'ask' ? 9 : 13, st === 'ask' ? .42 : 1, dt); spring(k, 'pop', 1, 13, .34, dt);
+      k.h += ((st === 'wait' && !a.hub ? .62 : st === 'done' ? lerp(1, .3, k.sink / .7) : st === 'dark' && a.hub ? .5 : flat(st) ? .1 : st === 'ask' ? 1.15 : 1) - k.h) * (1 - Math.exp(-dt * 5)); return k;
     };
     let last = 0;
     return {

@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 @testable import VigilCore
 
 var failed = 0
@@ -6,6 +7,14 @@ setenv("VIGIL_LANG", "en", 1) // English messages on any computer
 func check(_ ok: Bool, _ what: String) { print(ok ? "✓" : "✗", what); if !ok { failed += 1 } }
 let fm = FileManager.default, tmp = fm.temporaryDirectory.appendingPathComponent("vigil-tests-\(UUID().uuidString)"); defer { try? fm.removeItem(at: tmp) }
 func write(_ path: String, _ text: String, age: Double = 0) { let u = tmp.appendingPathComponent(path); try! fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); try! text.write(to: u, atomically: true, encoding: .utf8); try! fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -age)], ofItemAtPath: u.path) }
+func makeSQLite(_ path: String, _ statements: [String]) -> URL {
+  let u = tmp.appendingPathComponent(path); try! fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+  var db: OpaquePointer?; guard sqlite3_open(u.path, &db) == SQLITE_OK, let h = db else { fatalError("sqlite open failed") }
+  defer { sqlite3_close(h) }
+  for sql in statements { var err: UnsafeMutablePointer<CChar>?; if sqlite3_exec(h, sql, nil, nil, &err) != SQLITE_OK { let m = err.map { String(cString: $0) } ?? "?"; sqlite3_free(err); fatalError("sqlite exec failed: \(m)\n\(sql)") } }
+  return u
+}
+func sqlStr(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "''") + "'" }
 func js(_ o: Any) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: o, options: .withoutEscapingSlashes), as: UTF8.self) }
 let now = Date().timeIntervalSince1970
 
@@ -107,7 +116,281 @@ check(Hotkey("ctrl+alt+l") == Hotkey("Control + Option + L") && Hotkey("ctrl+alt
 check(Hotkey("l") == nil && Hotkey("shift+l") == nil && Hotkey("ctrl+é") == nil && Hotkey("f6") != nil, "a shortcut that would get in the way of typing is not accepted")
 let cfg = tmp.appendingPathComponent("user/config.json"); write("user/config.json", #"{"mine":1,"visual":"one"}"#); try! Config.set("visual", "two", in: cfg)
 check(Config(cfg).visual == "two" && (try! String(contentsOf: cfg, encoding: .utf8)).contains("mine"), "the menu changes only its own settings field")
+check(Config(cfg).isAdapterEnabled("codex") && Config(cfg).disabledAdapters.isEmpty, "all harnesses are enabled by default")
+try! Config.set("disabledAdapters", ["aider", "codex"], in: cfg)
+let cfg2 = Config(cfg)
+check(!cfg2.isAdapterEnabled("codex") && !cfg2.isAdapterEnabled("aider") && cfg2.isAdapterEnabled("claude-code") && cfg2.visual == "two", "disabledAdapters persists and toggles individual harnesses")
 write("user/config.json", "{ broken"); check((try? Config.set("visual", "x", in: cfg)) == nil && (try! String(contentsOf: cfg, encoding: .utf8)) == "{ broken", "a broken settings file is not overwritten")
+
+// ── Top-10 Harnesses ──
+let isoNow = { (ago: Double) -> String in let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f.string(from: Date(timeIntervalSince1970: now - ago)) }
+let nowMs = Int64(now * 1000)
+
+// 1. Codex
+let codexDir = tmp.appendingPathComponent("codex")
+let cxRoot = "01a2a42e-1111-7000-8000-000000000001", cxSub = "01a2a42e-2222-7000-8000-000000000002", cxAsk = "01a2a42e-3333-7000-8000-000000000003", cxFork = "01a2a42e-4444-7000-8000-000000000004"
+let cxRootPath = tmp.appendingPathComponent("codex/sessions/2026/12/29/rollout-\(cxRoot).jsonl").path
+let cxSubPath = tmp.appendingPathComponent("codex/sessions/2026/12/29/rollout-\(cxSub).jsonl").path
+let cxAskPath = tmp.appendingPathComponent("codex/sessions/2026/12/29/rollout-\(cxAsk).jsonl").path
+let cxForkPath = tmp.appendingPathComponent("codex/sessions/2026/12/29/rollout-\(cxFork).jsonl").path
+write("codex/sessions/2026/12/29/rollout-\(cxRoot).jsonl", [
+  js(["timestamp": isoNow(120), "type": "session_meta", "payload": ["id": cxRoot, "cwd": "/work/atlas", "timestamp": isoNow(120)]]),
+  js(["timestamp": isoNow(30), "type": "event_msg", "payload": ["type": "task_complete", "completed_at": Int(now - 30)]]),
+].joined(separator: "\n") + "\n")
+write("codex/sessions/2026/12/29/rollout-\(cxSub).jsonl", [
+  js(["timestamp": isoNow(60), "type": "session_meta", "payload": ["id": cxSub, "cwd": "/work/atlas", "source": ["subagent": ["thread_spawn": ["parent_thread_id": cxRoot]]]]]),
+  js(["timestamp": isoNow(5), "type": "response_item", "payload": ["type": "function_call", "call_id": "c1", "name": "shell_command", "arguments": js(["command": "swift test"])]]),
+].joined(separator: "\n") + "\n")
+write("codex/sessions/2026/12/29/rollout-\(cxAsk).jsonl", [
+  js(["timestamp": isoNow(50), "type": "session_meta", "payload": ["id": cxAsk, "cwd": "/work/bridge"]]),
+  js(["timestamp": isoNow(4), "type": "event_msg", "payload": ["type": "exec_approval_request", "command": ["rm", "-rf", "dist"]]]),
+].joined(separator: "\n") + "\n")
+write("codex/sessions/2026/12/29/rollout-\(cxFork).jsonl", [
+  js(["timestamp": isoNow(40), "type": "session_meta", "payload": ["id": cxFork, "cwd": "/work/atlas", "forked_from_id": cxRoot]]),
+  js(["timestamp": isoNow(20), "type": "event_msg", "payload": ["type": "task_complete", "completed_at": Int(now - 20)]]),
+].joined(separator: "\n") + "\n")
+_ = makeSQLite("codex/state_5.sqlite", [
+  "CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, updated_at INTEGER, cwd TEXT, title TEXT, archived INTEGER DEFAULT 0, first_user_message TEXT, attached_thread_parent_id TEXT);",
+  "CREATE TABLE thread_spawn_edges (parent_thread_id TEXT, child_thread_id TEXT PRIMARY KEY, status TEXT);",
+  "INSERT INTO threads VALUES (\(sqlStr(cxRoot)), \(sqlStr(cxRootPath)), \(Int(now - 120)), \(Int(now - 30)), '/work/atlas', 'Codex main', 0, 'Fix build', NULL);",
+  "INSERT INTO threads VALUES (\(sqlStr(cxSub)), \(sqlStr(cxSubPath)), \(Int(now - 60)), \(Int(now - 5)), '/work/atlas', 'Run tests', 0, 'Run tests', NULL);",
+  "INSERT INTO threads VALUES (\(sqlStr(cxAsk)), \(sqlStr(cxAskPath)), \(Int(now - 50)), \(Int(now - 4)), '/work/bridge', 'Clean build', 0, 'Clean', NULL);",
+  "INSERT INTO threads VALUES (\(sqlStr(cxFork)), \(sqlStr(cxForkPath)), \(Int(now - 40)), \(Int(now - 20)), '/work/atlas', 'Alt approach', 0, 'Try alt', NULL);",
+  "INSERT INTO thread_spawn_edges VALUES (\(sqlStr(cxRoot)), \(sqlStr(cxSub)), 'running');",
+])
+let cxLive = CodexAdapter(home: codexDir, keep: 3600, now: { now }, liveProcs: { [Processes.Entry(pid: 701, args: "codex", cwd: "/work/atlas"), Processes.Entry(pid: 702, args: "codex", cwd: "/work/bridge")] }).scan()
+let cxBy = Dictionary(uniqueKeysWithValues: cxLive.map { ($0.id, $0) })
+check(cxBy[cxRoot]?.state == .waiting && cxBy[cxRoot]?.open?.pid == 701 && cxBy[cxRoot]?.project == "atlas", "Codex: parent waits for active subagent and opens terminal tab")
+check(cxBy[cxSub]?.state == .working && cxBy[cxSub]?.parent == cxRoot && (cxBy[cxSub]?.detail ?? "").contains("swift test"), "Codex: subagent working with tool detail")
+check(cxBy[cxAsk]?.state == .asking && (cxBy[cxAsk]?.detail ?? "").contains("rm -rf dist"), "Codex: approval request maps to asking")
+check(cxBy[cxFork]?.state == .done && cxBy[cxFork]?.fork == cxRoot && cxBy[cxFork]?.endedAt != nil, "Codex: fork linked and completed with endedAt")
+let cxDead = CodexAdapter(home: codexDir, keep: 3600, now: { now }, liveProcs: { [] }).scan()
+check(cxDead.allSatisfy { $0.state == .done && $0.endedAt != nil } && cxDead.first { $0.id == cxRoot }?.open?.run == ["codex", "resume", cxRoot], "Codex: closed process resolves to done with resume command")
+
+// 2. OpenCode
+let ocDir = tmp.appendingPathComponent("opencode")
+_ = makeSQLite("opencode/opencode.db", [
+  "CREATE TABLE session (id TEXT PRIMARY KEY, parent_id TEXT, directory TEXT, title TEXT, time_created INTEGER, time_updated INTEGER, time_archived INTEGER);",
+  "CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);",
+  "CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT);",
+  "INSERT INTO session VALUES ('ses_1', NULL, '/work/comet', 'API refactor', \(nowMs - 90_000), \(nowMs - 5_000), NULL);",
+  "INSERT INTO session VALUES ('ses_sub', 'ses_1', '/work/comet', 'Explore routes', \(nowMs - 40_000), \(nowMs - 3_000), NULL);",
+  "INSERT INTO session VALUES ('ses_ask', NULL, '/work/comet', 'Confirm deploy', \(nowMs - 30_000), \(nowMs - 2_000), NULL);",
+  "INSERT INTO message VALUES ('m1', 'ses_1', \(nowMs - 10_000), \(sqlStr(js(["role": "assistant", "time": ["created": nowMs - 10_000, "completed": nowMs - 5_000]]))));",
+  "INSERT INTO message VALUES ('m2', 'ses_sub', \(nowMs - 8_000), \(sqlStr(js(["role": "assistant", "time": ["created": nowMs - 8_000]]))));",
+  "INSERT INTO part VALUES ('p2', 'm2', 'ses_sub', \(nowMs - 3_000), \(sqlStr(js(["type": "tool", "tool": "bash", "state": ["status": "running", "title": "Run pytest", "input": ["command": "pytest"]]]))));",
+  "INSERT INTO message VALUES ('m3', 'ses_ask', \(nowMs - 5_000), \(sqlStr(js(["role": "assistant", "time": ["created": nowMs - 5_000]]))));",
+  "INSERT INTO part VALUES ('p3', 'm3', 'ses_ask', \(nowMs - 2_000), \(sqlStr(js(["type": "tool", "tool": "question", "state": ["status": "pending", "title": "Deploy to prod?", "input": [:]]]))));",
+])
+let ocLive = OpenCodeAdapter(root: ocDir, keep: 3600, now: { now }, liveProcs: { [Processes.Entry(pid: 710, args: "opencode", cwd: "/work/comet")] }).scan()
+let ocBy = Dictionary(uniqueKeysWithValues: ocLive.map { ($0.id, $0) })
+check(ocBy["ses_1"]?.state == .waiting && ocBy["ses_sub"]?.parent == "ses_1" && ocBy["ses_sub"]?.state == .working && ocBy["ses_sub"]?.detail == "Run pytest", "OpenCode: SQLite parent waiting on working subagent")
+check(ocBy["ses_ask"]?.state == .asking && ocBy["ses_ask"]?.detail == "Deploy to prod?", "OpenCode: pending question tool maps to asking")
+let ocDead = OpenCodeAdapter(root: ocDir, keep: 3600, now: { now }, liveProcs: { [] }).scan()
+check(ocDead.allSatisfy { $0.state == .done } && ocDead.first { $0.id == "ses_1" }?.open?.run == ["opencode", "-s", "ses_1"], "OpenCode: dead process resolves to done with resume command")
+
+// 3. Gemini CLI
+let gmDir = tmp.appendingPathComponent("gemini")
+write("gemini/projects.json", js(["projects": ["/work/delta": "hash123"]]))
+write("gemini/tmp/hash123/chats/session-g1.jsonl", [
+  js(["type": "session_metadata", "id": "g-sess-1", "timestamp": nowMs - 60_000, "title": "Index search"]),
+  js(["type": "message", "id": "u1", "role": "user", "content": "Build search", "timestamp": nowMs - 55_000]),
+  js(["type": "message", "id": "a1", "role": "model", "timestamp": nowMs - 4_000, "toolCalls": [["name": "run_shell_command", "status": "executing", "args": ["command": "npm test"]]]]),
+].joined(separator: "\n") + "\n")
+write("gemini/tmp/hash123/chats/session-g2.json", js([
+  "sessionId": "g-sess-2", "startTime": isoNow(100), "lastUpdated": isoNow(10),
+  "messages": [
+    ["type": "user", "content": "Check schema", "timestamp": isoNow(100)],
+    ["type": "gemini", "content": "All good", "timestamp": isoNow(10)],
+  ],
+]))
+let gmLive = GeminiCLIAdapter(home: gmDir, keep: 3600, now: { now }, liveProcs: { [Processes.Entry(pid: 720, args: "node /usr/local/bin/gemini", cwd: "/work/delta")] }).scan()
+let gmBy = Dictionary(uniqueKeysWithValues: gmLive.map { ($0.id, $0) })
+check(gmBy["g-sess-1"]?.state == .working && gmBy["g-sess-1"]?.project == "delta" && (gmBy["g-sess-1"]?.detail ?? "").contains("npm test"), "Gemini CLI: JSONL executing tool and projects.json resolution")
+check(gmBy["g-sess-2"]?.state == .done && gmBy["g-sess-2"]?.name == "Check schema" && gmBy["g-sess-2"]?.endedAt != nil, "Gemini CLI: legacy JSON completed session")
+
+// 4. Cursor (IDE + CLI)
+let curDB = makeSQLite("cursor/state.vscdb", [
+  "CREATE TABLE cursorDiskKV (key TEXT PRIMARY KEY, value TEXT);",
+  "INSERT INTO cursorDiskKV VALUES ('composerData:c1', \(sqlStr(js(["composerId": "c1", "name": "Fix auth", "status": "generating", "createdAt": nowMs - 40_000, "lastUpdatedAt": nowMs - 3_000, "workspaceUri": "file:///work/ember", "fullConversationHeadersOnly": [["bubbleId": "b1"]]]))));",
+  "INSERT INTO cursorDiskKV VALUES ('bubbleId:c1:b1', \(sqlStr(js(["type": 2, "toolFormerData": ["name": "run_terminal_cmd", "status": "waiting_for_approval", "params": ["command": "git push"]]]))));",
+  "INSERT INTO cursorDiskKV VALUES ('composerData:c2', \(sqlStr(js(["composerId": "c2", "name": "Docs cleanup", "status": "completed", "createdAt": nowMs - 80_000, "lastUpdatedAt": nowMs - 30_000, "forkedFrom": "c1", "workspaceUri": "file:///work/ember"]))));",
+])
+write("cursor-cli/ws1/chat1/meta.json", js(["id": "chat1", "name": "CLI refactor", "cwd": "/work/ember", "status": "running", "createdAt": nowMs - 20_000, "updatedAt": nowMs - 2_000]))
+let curLive = CursorAdapter(ideDB: curDB, cliRoot: tmp.appendingPathComponent("cursor-cli"), keep: 3600, now: { now }, liveProcs: {
+  [Processes.Entry(pid: 730, args: "/Applications/Cursor.app/Contents/MacOS/Cursor"), Processes.Entry(pid: 731, args: "cursor-agent", cwd: "/work/ember")]
+}).scan()
+let curBy = Dictionary(uniqueKeysWithValues: curLive.map { ($0.id, $0) })
+check(curBy["c1"]?.state == .asking && (curBy["c1"]?.detail ?? "").contains("git push") && curBy["c1"]?.project == "ember", "Cursor IDE: composer waiting for approval via bubble toolFormerData")
+check(curBy["c2"]?.state == .done && curBy["c2"]?.fork == "c1" && (curBy["c2"]?.open?.url ?? "").hasPrefix("cursor://file"), "Cursor IDE: completed forked composer with cursor:// open target")
+check(curBy["cli/chat1"]?.state == .thinking && curBy["cli/chat1"]?.open?.pid == 731, "Cursor CLI: active cursor-agent session")
+
+// 5 & 6. Cline + Roo Code
+let clineTasks = tmp.appendingPathComponent("cline/tasks")
+write("cline/tasks/t-done/ui_messages.json", js([
+  ["ts": nowMs - 50_000, "type": "say", "say": "task", "text": "Migrate SQL"],
+  ["ts": nowMs - 10_000, "type": "ask", "ask": "completion_result", "text": "Done!"],
+]))
+write("cline/tasks/t-ask/ui_messages.json", js([
+  ["ts": nowMs - 30_000, "type": "say", "say": "task", "text": "Deploy staging"],
+  ["ts": nowMs - 2_000, "type": "ask", "ask": "command", "text": "terraform apply"],
+]))
+let clLive = ClineAdapter(variant: .cline, sources: [.init(tasksDir: clineTasks, urlScheme: "vscode", procMatch: "Visual Studio Code.app")], keep: 3600, now: { now }, liveProcs: { [Processes.Entry(pid: 740, args: "/Applications/Visual Studio Code.app/Contents/MacOS/Electron")] }).scan()
+let clBy = Dictionary(uniqueKeysWithValues: clLive.map { ($0.id, $0) })
+check(clBy["t-done"]?.state == .done && clBy["t-done"]?.endedAt != nil, "Cline: ask completion_result is done, not false asking")
+check(clBy["t-ask"]?.state == .asking && (clBy["t-ask"]?.detail ?? "").contains("terraform apply"), "Cline: ask command maps to asking")
+
+let rooTasks = tmp.appendingPathComponent("roo/tasks")
+write("roo/tasks/r-parent/ui_messages.json", js([
+  ["ts": nowMs - 60_000, "type": "say", "say": "task", "text": "Build dashboard"],
+  ["ts": nowMs - 20_000, "type": "say", "say": "completion_result", "text": "Waiting"],
+]))
+write("roo/tasks/r-child/ui_messages.json", js([
+  ["ts": nowMs - 30_000, "type": "say", "say": "task", "text": "Write chart component"],
+  ["ts": nowMs - 2_000, "type": "say", "say": "tool", "partial": true, "text": js(["tool": "editedExistingFile", "path": "/work/fjord/Chart.tsx"])],
+]))
+write("roo/tasks/r-child/task_metadata.json", js(["parentTaskId": "r-parent", "workspace": "/work/fjord"]))
+let rooLive = ClineAdapter(variant: .rooCode, sources: [.init(tasksDir: rooTasks, urlScheme: "vscode", procMatch: "Visual Studio Code.app")], keep: 3600, now: { now }, liveProcs: { [Processes.Entry(pid: 740, args: "/Applications/Visual Studio Code.app/Contents/MacOS/Electron")] }).scan()
+let rooBy = Dictionary(uniqueKeysWithValues: rooLive.map { ($0.id, $0) })
+check(rooBy["r-parent"]?.state == .waiting && rooBy["r-child"]?.parent == "r-parent" && rooBy["r-child"]?.state == .working && (rooBy["r-child"]?.detail ?? "").contains("Chart.tsx"), "Roo Code: subtask parentTaskId tree and parent waiting state")
+
+// 7. Goose
+let gooseDir = tmp.appendingPathComponent("goose")
+_ = makeSQLite("goose/sessions.db", [
+  "CREATE TABLE sessions (id TEXT PRIMARY KEY, name TEXT, description TEXT, working_dir TEXT, created_at TEXT, updated_at TEXT);",
+  "CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content_json TEXT, created_timestamp INTEGER);",
+  "INSERT INTO sessions VALUES ('20261229_1', 'Fix CI', '', '/work/grove', \(sqlStr(isoNow(80))), \(sqlStr(isoNow(3))));",
+  "INSERT INTO sessions VALUES ('20261229_2', 'Approve shell', '', '/work/grove', \(sqlStr(isoNow(50))), \(sqlStr(isoNow(2))));",
+  "INSERT INTO messages (session_id, role, content_json, created_timestamp) VALUES ('20261229_1', 'assistant', \(sqlStr(js([["type": "toolRequest", "id": "tr1", "toolCall": ["value": ["name": "developer__shell", "arguments": ["command": "cargo test"]]]]]))), \(Int(now - 3)));",
+  "INSERT INTO messages (session_id, role, content_json, created_timestamp) VALUES ('20261229_2', 'assistant', \(sqlStr(js([["type": "toolConfirmationRequest", "id": "tc1", "toolName": "shell", "arguments": ["command": "rm -f tmp"]]]))), \(Int(now - 2)));",
+])
+let gooseLive = GooseAdapter(sessionsDir: gooseDir, keep: 3600, now: { now }, liveProcs: { [Processes.Entry(pid: 750, args: "goose session", cwd: "/work/grove")] }).scan()
+let gooseBy = Dictionary(uniqueKeysWithValues: gooseLive.map { ($0.id, $0) })
+check(gooseBy["20261229_1"]?.state == .working && gooseBy["20261229_1"]?.project == "grove" && (gooseBy["20261229_1"]?.detail ?? "").contains("cargo test"), "Goose: SQLite toolRequest working state")
+check(gooseBy["20261229_2"]?.state == .asking && (gooseBy["20261229_2"]?.detail ?? "").contains("rm -f tmp"), "Goose: toolConfirmationRequest maps to asking")
+
+// 8. Pi
+let piDir = tmp.appendingPathComponent("pi")
+let piOrig = tmp.appendingPathComponent("pi/--work-harbor--/2026-12-29_orig.jsonl")
+write("pi/--work-harbor--/2026-12-29_orig.jsonl", [
+  js(["type": "session", "version": 3, "id": "pi-orig", "timestamp": isoNow(100), "cwd": "/work/harbor"]),
+  js(["type": "message", "id": "n1", "parentId": NSNull(), "timestamp": isoNow(95), "message": ["role": "user", "content": "Refactor parser"]]),
+  js(["type": "message", "id": "n2", "parentId": "n1", "timestamp": isoNow(20), "message": ["role": "assistant", "stopReason": "stop", "content": [["type": "text", "text": "Done"]]]]),
+].joined(separator: "\n") + "\n")
+write("pi/--work-harbor--/2026-12-29_fork.jsonl", [
+  js(["type": "session", "version": 3, "id": "pi-fork", "timestamp": isoNow(30), "cwd": "/work/harbor", "parentSession": piOrig.path]),
+  js(["type": "session_info", "id": "si1", "parentId": NSNull(), "timestamp": isoNow(25), "name": "Fast parser branch"]),
+  js(["type": "message", "id": "f1", "parentId": NSNull(), "timestamp": isoNow(15), "message": ["role": "user", "content": "Try zero-copy"]]),
+  js(["type": "message", "id": "f2", "parentId": "f1", "timestamp": isoNow(3), "message": ["role": "assistant", "stopReason": "toolUse", "content": [["type": "toolCall", "id": "tc9", "name": "bash", "arguments": ["command": "npm run bench"]]]]]),
+].joined(separator: "\n") + "\n")
+let piLive = PiAdapter(sessionsDir: piDir, keep: 3600, now: { now }, liveProcs: { [Processes.Entry(pid: 760, args: "node /usr/local/bin/pi", cwd: "/work/harbor")] }).scan()
+let piBy = Dictionary(uniqueKeysWithValues: piLive.map { ($0.id, $0) })
+check(piBy["pi-orig"]?.state == .done && piBy["pi-orig"]?.name == "Refactor parser" && piBy["pi-orig"]?.project == "harbor", "Pi: completed tree JSONL session")
+check(piBy["pi-fork"]?.state == .working && piBy["pi-fork"]?.fork == "pi-orig" && piBy["pi-fork"]?.name == "Fast parser branch" && (piBy["pi-fork"]?.detail ?? "").contains("npm run bench"), "Pi: forked session via parentSession with custom name and active toolCall")
+
+// 9. GitHub Copilot CLI
+let cpDir = tmp.appendingPathComponent("copilot")
+write("copilot/cp-1/workspace.yaml", "cwd: /work/orbit\nrepository: org/orbit\nsummary: Harden webhooks\n")
+write("copilot/cp-1/events.jsonl", [
+  js(["id": "e1", "type": "session.start", "timestamp": isoNow(90), "data": ["sessionId": "cp-1", "context": ["cwd": "/work/orbit"]]]),
+  js(["id": "e2", "type": "assistant.turn_start", "timestamp": isoNow(20), "data": [:]]),
+  js(["id": "e3", "type": "subagent.started", "timestamp": isoNow(10), "data": ["subagentId": "sub1", "description": "Audit signatures", "agentType": "explore"]]),
+  js(["id": "e4", "type": "assistant.turn_end", "timestamp": isoNow(5), "data": [:]]),
+].joined(separator: "\n") + "\n")
+let cpLive = CopilotCLIAdapter(sessionRoot: cpDir, keep: 3600, now: { now }, liveProcs: { [Processes.Entry(pid: 770, args: "copilot", cwd: "/work/orbit")] }).scan()
+let cpBy = Dictionary(uniqueKeysWithValues: cpLive.map { ($0.id, $0) })
+check(cpBy["cp-1"]?.state == .waiting && cpBy["cp-1"]?.name == "Harden webhooks" && cpBy["cp-1"]?.project == "orbit", "Copilot CLI: workspace.yaml metadata and parent waiting on subagent")
+check(cpBy["cp-1/sub1"]?.parent == "cp-1" && cpBy["cp-1/sub1"]?.state == .working && cpBy["cp-1/sub1"]?.name == "Audit signatures", "Copilot CLI: subagent.started child agent")
+
+// 10. Hermes Agent
+let hmDir = tmp.appendingPathComponent("hermes")
+_ = makeSQLite("hermes/state.db", [
+  "CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT, title TEXT, started_at REAL, ended_at REAL, parent_session_id TEXT, cwd TEXT);",
+  "CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, tool_calls TEXT, tool_name TEXT, timestamp REAL);",
+  "INSERT INTO sessions VALUES ('h1', 'cli', 'Research benchmarks', \(now - 90), NULL, NULL, '/work/nova');",
+  "INSERT INTO sessions VALUES ('h2', 'subagent', 'Crawl docs', \(now - 40), NULL, 'h1', '/work/nova');",
+  "INSERT INTO sessions VALUES ('h3', 'cli', 'Finished run', \(now - 120), \(now - 50), 'h1', '/work/nova');",
+  "INSERT INTO messages (session_id, role, content, tool_calls, tool_name, timestamp) VALUES ('h1', 'assistant', 'Done thinking', NULL, NULL, \(now - 20));",
+  "INSERT INTO messages (session_id, role, content, tool_calls, tool_name, timestamp) VALUES ('h2', 'assistant', '', \(sqlStr(js([["id": "c1", "function": ["name": "web_search", "arguments": ["query": "sqlite wal"]]]]))), NULL, \(now - 3));",
+])
+let hmLive = HermesAdapter(home: hmDir, keep: 3600, now: { now }, liveProcs: { [Processes.Entry(pid: 780, args: "python3 /usr/local/bin/hermes", cwd: "/work/nova")] }).scan()
+let hmBy = Dictionary(uniqueKeysWithValues: hmLive.map { ($0.id, $0) })
+check(hmBy["h1"]?.state == .waiting && hmBy["h2"]?.parent == "h1" && hmBy["h2"]?.state == .working && (hmBy["h2"]?.detail ?? "").contains("sqlite wal"), "Hermes: SQLite subagent tree and active tool call")
+check(hmBy["h3"]?.state == .done && hmBy["h3"]?.fork == "h1" && hmBy["h3"]?.endedAt != nil, "Hermes: branched CLI session linked as fork with endedAt")
+
+// 11. Aider
+let aiderRepo = tmp.appendingPathComponent("aider-repo")
+write("aider-repo/.aider.chat.history.md", "# aider chat started at 2026-12-29 14:55:00\n\n#### Refactor cache layer\n")
+let aiAdapter = AiderAdapter(keep: 3600, now: { now }, liveProcs: { [Processes.Entry(pid: 790, args: "python3 /opt/homebrew/bin/aider", cwd: aiderRepo.path)] })
+let aiLive = aiAdapter.scan()
+check(aiLive.count == 1 && aiLive[0].state == .thinking && aiLive[0].name == "Refactor cache layer" && aiLive[0].open?.pid == 790, "Aider: live process detects thinking state and prompt title")
+
+// 12. Antigravity
+let agDir = tmp.appendingPathComponent("antigravity")
+let agTimeStr = { (ago: Double) -> String in
+  let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(secondsFromGMT: 0); f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+  return f.string(from: Date(timeIntervalSince1970: now - ago)) + "123+00:00"
+}
+_ = makeSQLite("antigravity/conversation_summaries.db", [
+  "CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT, preview TEXT, agent_name TEXT, last_modified_time DATETIME, workspace_uris TEXT, status TEXT, source TEXT, parent_conversation_id TEXT, not_fully_idle NUMERIC, killed NUMERIC, last_user_input_time DATETIME);",
+  "INSERT INTO conversation_summaries VALUES ('ag-main', 'Build visual', '', '', \(sqlStr(agTimeStr(3))), '[\"file:///work/vigil\"]', 'CASCADE_RUN_STATUS_RUNNING', '', '', 1, 0, \(sqlStr(agTimeStr(90))));",
+  "INSERT INTO conversation_summaries VALUES ('ag-sub', 'Audit shaders', '', 'research', \(sqlStr(agTimeStr(2))), '[\"file:///work/vigil\"]', 'CASCADE_RUN_STATUS_RUNNING', '', 'ag-main', 1, 0, '0001-01-01 00:00:00+00:00');",
+  "INSERT INTO conversation_summaries VALUES ('ag-sub-done', '', '', 'research', '0001-01-01 00:00:00+00:00', '[\"file:///work/vigil\"]', 'CASCADE_RUN_STATUS_IDLE', '', 'ag-main', 0, 0, '0001-01-01 00:00:00+00:00');",
+  "INSERT INTO conversation_summaries VALUES ('ag-ghost', '', '', 'sheptok', '0001-01-01 00:00:00+00:00', '[\"file:///work/vigil\"]', 'CASCADE_RUN_STATUS_IDLE', '', '', 0, 0, '0001-01-01 00:00:00+00:00');",
+  "INSERT INTO conversation_summaries VALUES ('ag-aged-parent', 'Long chat', '', '', \(sqlStr(agTimeStr(7200))), '[\"file:///work/vigil\"]', 'CASCADE_RUN_STATUS_IDLE', '', '', 0, 0, \(sqlStr(agTimeStr(7300))));",
+  "INSERT INTO conversation_summaries VALUES ('ag-aged-child', '', '', 'browser', \(sqlStr(agTimeStr(3))), '[\"file:///work/vigil\"]', 'CASCADE_RUN_STATUS_RUNNING', '', 'ag-aged-parent', 1, 0, '0001-01-01 00:00:00+00:00');",
+  "INSERT INTO conversation_summaries VALUES ('ag-ask', 'Clarify scope', '', '', \(sqlStr(agTimeStr(4))), '[\"file:///work/vigil\"]', 'CASCADE_RUN_STATUS_RUNNING', '', '', 1, 0, \(sqlStr(agTimeStr(40))));",
+  "INSERT INTO conversation_summaries VALUES ('ag-done', 'Old chat', '', '', \(sqlStr(agTimeStr(60))), '[\"file:///work/vigil\"]', 'CASCADE_RUN_STATUS_IDLE', '', '', 0, 0, \(sqlStr(agTimeStr(120))));",
+  "INSERT INTO conversation_summaries VALUES ('ag-arch', 'Archived chat', '', '', \(sqlStr(agTimeStr(10))), '[\"file:///work/vigil\"]', 'CASCADE_RUN_STATUS_IDLE', '', '', 0, 0, \(sqlStr(agTimeStr(20))));",
+])
+write("antigravity/annotations/ag-arch.pbtxt", "title:\"Archived chat\" archived: true\n")
+write("antigravity/brain/ag-main/.system_generated/logs/transcript.jsonl", [
+  js(["step_index": 0, "type": "USER_INPUT", "status": "DONE", "created_at": isoNow(90)]),
+  js(["step_index": 1, "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": isoNow(10), "tool_calls": [["name": "invoke_subagent", "args": ["Role": "\"Shader Auditor\""]]]]),
+].joined(separator: "\n") + "\n")
+write("antigravity/brain/ag-sub/.system_generated/logs/transcript.jsonl", [
+  js(["step_index": 0, "type": "USER_INPUT", "status": "DONE", "created_at": isoNow(30)]),
+  js(["step_index": 1, "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": isoNow(2), "tool_calls": [["name": "run_command", "args": ["toolSummary": "\"Run vigil check\""]]]]),
+].joined(separator: "\n") + "\n")
+write("antigravity/brain/ag-sub-done/.system_generated/logs/transcript.jsonl", [
+  js(["step_index": 0, "type": "USER_INPUT", "status": "DONE", "created_at": isoNow(50)]),
+  js(["step_index": 1, "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": isoNow(5), "content": "Audit done"]),
+].joined(separator: "\n") + "\n")
+write("antigravity/brain/ag-aged-child/.system_generated/logs/transcript.jsonl", [
+  js(["step_index": 0, "type": "USER_INPUT", "status": "DONE", "created_at": isoNow(10)]),
+  js(["step_index": 1, "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": isoNow(3), "tool_calls": [["name": "read_file", "args": ["Path": "\"/work/vigil/README.md\""]]]]),
+].joined(separator: "\n") + "\n")
+write("antigravity/brain/ag-ask/.system_generated/logs/transcript.jsonl", [
+  js(["step_index": 0, "type": "USER_INPUT", "status": "DONE", "created_at": isoNow(40)]),
+  js(["step_index": 1, "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": isoNow(4), "tool_calls": [["name": "ask_question", "args": ["questions": "[]"]]]]),
+].joined(separator: "\n") + "\n")
+write("antigravity/brain/ag-done/.system_generated/logs/transcript.jsonl", [
+  js(["step_index": 0, "type": "USER_INPUT", "status": "DONE", "created_at": isoNow(120)]),
+  js(["step_index": 1, "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": isoNow(60), "content": "All done"]),
+].joined(separator: "\n") + "\n")
+let agAdapter = AntigravityAdapter(roots: [agDir], keep: 3600, now: { now }, liveProcs: { [Processes.Entry(pid: 800, args: "/Applications/Antigravity.app/Contents/MacOS/Antigravity")] })
+let agLive = agAdapter.scan()
+let agBy = Dictionary(uniqueKeysWithValues: agLive.map { ($0.id, $0) })
+check(agBy["ag-main"]?.state == .waiting && agBy["ag-main"]?.project == "vigil" && agBy["ag-main"]?.open?.url == "antigravity://file/work/vigil", "Antigravity: parent waits for subagent with antigravity:// open target")
+check(agBy["ag-sub"]?.parent == "ag-main" && agBy["ag-sub"]?.state == .working && agBy["ag-sub"]?.detail == "Run vigil check", "Antigravity: subagent working with toolSummary detail")
+check(agBy["ag-sub-done"]?.name == "Research" && agBy["ag-sub-done"]?.state == .done && (agBy["ag-sub-done"]?.endedAt ?? 0) > now - 30 && (agBy["ag-sub-done"]?.startedAt ?? 0) > now - 120, "Antigravity: finished subagent uses agent_name, ignores 0001-01-01 zero-time, and stays visible")
+check(agBy["ag-ghost"] == nil, "Antigravity: empty 0001-01-01 row without transcript is omitted")
+check(agBy["ag-aged-parent"]?.state == .waiting && agBy["ag-aged-parent"]?.alive == true && agBy["ag-aged-child"]?.name == "Browser", "Antigravity: aged parent stays waiting while subagent is active")
+check(agBy["ag-ask"]?.state == .asking, "Antigravity: ask_question tool maps to asking")
+check(agBy["ag-done"]?.state == .done && agBy["ag-done"]?.endedAt != nil && agBy["ag-arch"] == nil, "Antigravity: idle chat is done with endedAt and archived chat is omitted")
+let agDead = AntigravityAdapter(roots: [agDir], keep: 3600, now: { now }, liveProcs: { [] }).scan()
+check(agDead.allSatisfy { $0.state == .done && $0.endedAt != nil }, "Antigravity: closed app resolves all chats to done")
+
+// Transient SQLite lock preserves previous Antigravity agents instead of emitting []
+var lockDB: OpaquePointer?
+check(sqlite3_open(agDir.appendingPathComponent("conversation_summaries.db").path, &lockDB) == SQLITE_OK, "SQLite lock test opens DB")
+if let lh = lockDB {
+  _ = sqlite3_exec(lh, "BEGIN EXCLUSIVE;", nil, nil, nil)
+  let transient = agAdapter.scanIfReady()
+  check(transient == nil && agAdapter.scan().count == agLive.count, "Antigravity: transient SQLITE_BUSY returns nil from scanIfReady and keeps lastGood")
+  _ = sqlite3_exec(lh, "COMMIT;", nil, nil, nil)
+  sqlite3_close(lh)
+}
 
 // ── System language ──
 let project = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent(), stringsDir = project.appendingPathComponent("sdk/strings")

@@ -36,5 +36,8 @@
  "after a day": "1 天后",
  "Keep open chats": "保留打开的聊天",
  "waiting for a background process": "等待后台进程",
- "forked from “{0}”": "分支自“{0}”"
+ "forked from “{0}”": "分支自“{0}”",
+ "Harnesses": "接入工具",
+ "Enable all": "全部启用",
+ "Disable all": "全部停用"
 }

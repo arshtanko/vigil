@@ -1,6 +1,6 @@
 // 'Garden': a dandelion meadow, top view. An agent's state is the age of the flower:
 // queued — seed, thinking — bud, working — open flower, waiting for subagents — rosette of leaves, waiting for a person — poppy,
-// error — wilted flower, finished — fluff, disappearing — the wind carries the seeds away.
+// error — wilted flower, finished — fluff, disappearing — the wind carries the seeds away. The project root is a stump: not an agent, so not a flower.
 (() => {
   const painter = ({ L, gl: glkit }) => {
     const { lerp, clamp, smooth, mk, TAU } = L, K = glkit(); if (!K) return { resize() {}, draw(c, G) { c.fillStyle = '#182119'; c.fillRect(0, 0, G.W, G.H); } };
@@ -78,7 +78,15 @@ void flake(){vec2 q=vec2(u.x,u.y/max(.12,abs(B.y)));float w=.36*sqrt(max(0.,1.-p
 void bee(){float e=px*1.4/A.z;vec2 q=u;float f=.5+.5*sin(t*70.+D.x*9.);for(int i=0;i<2;i++){float s=i==0?-1.:1.;vec2 w=q-vec2(-.02,s*.10);w=mat2(.62,s*.78,-s*.78,.62)*w;w-=vec2(-.10,s*.34);float a=smoothstep(1.+e*4.,.86,length(w/vec2(.22,mix(.30,.42,f))));over(vec3(.62,.68,.70),a*.36);}
  float bd=length((q-vec2(-.22,0))/vec2(.42,.23)),a=smoothstep(1.+e*4.,1.-e*4.,bd);vec3 N=normalize(vec3(turn((q-vec2(-.22,0))/vec2(.42,.23)),.9));float st=smoothstep(-.2,.2,sin(q.x*21.+1.2));over(light(mix(vec3(.030,.020,.012),vec3(.62,.32,.045),st),N,1.,0.),a);
  float hd=length((q-vec2(.18,0))/vec2(.21,.20));over(light(vec3(.36,.21,.07)*(.7+.6*n2(q*26.)),normalize(vec3(turn((q-vec2(.18,0))/.2),.8)),1.,0.),smoothstep(1.+e*5.,1.-e*5.,hd));over(light(vec3(.03,.022,.016),normalize(vec3(turn((q-vec2(.42,0))/.13),.9)),1.,0.),smoothstep(.135+e,.135-e,length((q-vec2(.42,0))*vec2(1.15,.9))));o=acc*C.a;}
-void main(){acc=vec4(0);int T=int(B.x+.5);if(T==0)leaf(true);else if(T==1)leaf(false);else if(T==2)bloom();else if(T==3)poppy();else if(T==4)fluff();else if(T==5)seed();else if(T==6)flake();else if(T==8)bee();
+// The project root is not an agent: a stump the stems grow from. B.y — how alive the project is
+void stump(){float r=length(u),th=atan(u.y,u.x),e=px*1.3/A.z;vec2 cs=vec2(cos(th),sin(th));float w=.055*(n2(cs*1.6+D.x*20.)-.5)*2.+.035*(n2(cs*5.+D.x*9.)-.5)*2.,R=.93+w,Ri=R-.115-.03*n2(cs*7.+3.);
+ float a=1.-smoothstep(R-e,R+e,r);if(a<=.002)discard;float bark=smoothstep(Ri-e,Ri+e,r);vec2 q=u-vec2(.09,-.06)*(1.-r);float rr=length(q)/R+w*.55+.018*(n2(u*5.+D.x*7.)-.5);
+ float rg=.5+.5*cos(rr*TAU*mix(5.,9.,smoothstep(12.,34.,A.z)));float ring=pow(rg,2.6)*smoothstep(5.,13.,A.z);vec3 wood=mix(vec3(.255,.200,.130),vec3(.125,.088,.052),ring*.85)*(.86+.28*n2(vec2(th*16.,rr*3.)))*mix(1.12,.80,rr);
+ for(int i=0;i<3;i++){float ca=D.x*20.+float(i)*2.3,ln=abs(sin(th-ca))*r;float k=(1.-smoothstep(.010,.018+e,ln*(1.4-r)))*step(0.,cos(th-ca))*smoothstep(.0,.12,r)*(1.-smoothstep(.45,.75,r));wood*=1.-.55*k;}
+ vec3 N=normalize(vec3(cs*mix(.03,.95,bark)*mix(1.,smoothstep(Ri,R,r)*1.3,bark)+vec2(n2(u*22.)-.5,n2(u*22.+9.)-.5)*mix(.10,.9,bark),1.));vec3 bk=mix(vec3(.060,.046,.032),vec3(.105,.080,.055),n2(vec2(th*15.,r*9.)));
+ float moss=smoothstep(.50,.72,n2(cs*2.2+D.x*31.)+.18*n2(u*17.))*smoothstep(Ri-.16,Ri+.03,r)*B.y;vec3 b=mix(mix(wood,bk,bark),vec3(.075,.125,.035)*(.7+.7*n2(u*26.)),moss);
+ float ao=mix(1.,.62,smoothstep(Ri-.07,Ri,r)*(1.-bark));b=mix(b*.55*vec3(.85,.95,1.),b,B.y);o=vec4(light(b,N,ao,0.)*D.y,1.)*a*C.a;}
+void main(){acc=vec4(0);int T=int(B.x+.5);if(T==9){stump();o.rgb*=texture(sun,gl_FragCoord.xy*px/res).rgb;return;}if(T==0)leaf(true);else if(T==1)leaf(false);else if(T==2)bloom();else if(T==3)poppy();else if(T==4)fluff();else if(T==5)seed();else if(T==6)flake();else if(T==8)bee();
  else{float r=length(u);float a=B.y>.5?1.-smoothstep(B.z,1.1,r):exp(-r*r*4.5)*smoothstep(1.2,.7,r);o=vec4(C.rgb*a*C.a,B.w>.5?0.:a*C.a);}o.rgb*=texture(sun,gl_FragCoord.xy*px/res).rgb;}`);
     const bStem = K.batch(4, 46), bPlant = K.batch(4), GREEN = [[.052, .098, .046], [.062, .112, .048], [.046, .090, .046], [.070, .120, .050]], GOLD = [.90, .47, .018], RED = [.86, .070, .018], SILVER = [.50, .53, .47], GA = 2.399963;
     const wind = (x, y, t) => .55 * Math.sin(x * .0058 + y * .0031 - t * .85) + .30 * Math.sin(x * .013 - y * .008 - t * 1.55) + .22 * Math.sin(y * .011 + t * .6);
@@ -91,7 +99,7 @@ void main(){acc=vec4(0);int T=int(B.x+.5);if(T==0)leaf(true);else if(T==1)leaf(f
         case 'queue': return { open: 0, fl: .42, po: 0, fu: 0, wi: 0, dry: 0, loss: 0, cup: 1 };
         case 'think': return { open: .24 + .10 * Math.sin(G.t * 1.5 + a.sd * 9), fl: kids ? .72 : .92, po: 0, fu: 0, wi: 0, dry: 0, loss: 0, cup: 0 };
         case 'tool': return { open: 1, fl: 1, po: 0, fu: 0, wi: 0, dry: 0, loss: 0, cup: 0 };
-        case 'wait': return { open: 0, fl: a.hub ? 0 : .62, po: 0, fu: 0, wi: 0, dry: 0, loss: 0, cup: 1 };
+        case 'wait': return { open: 0, fl: .62, po: 0, fu: 0, wi: 0, dry: 0, loss: 0, cup: 1 };
         case 'ask': return { open: 1, fl: 0, po: 1, fu: 0, wi: 0, dry: 0, loss: 0, cup: 0 };
         case 'err': return { open: .8, fl: .92, po: 0, fu: 0, wi: 1, dry: .75, loss: 0, cup: 0 };
         case 'done': return { open: .5, fl: 0, po: 0, fu: 1, wi: 0, dry: .25 * p, loss: .5 * p * p, cup: 0 };
@@ -135,8 +143,9 @@ void main(){acc=vec4(0);int T=int(B.x+.5);if(T==0)leaf(true);else if(T==1)leaf(f
         }
         for (const a of S.A.slice().sort((p, q) => q.depth - p.depth)) {
           const g = a.g, r = a.rs, al = 1 - Math.pow(a.dis || 0, 2), W = wind(a.wx || 0, a.wy || 0, t), kids = a.kids.length, rnd = mk(Math.round(a.sd * 1e3) + 5), lum = (1 + a.hl * .55 + a.flash * .35) * lerp(.55, 1, a.root ? a.root.lum : 1); g.W = W;
+          if (a.hub) { const k = Math.max(r, 3) * 1.06 * smooth(0, .8, a.grow); dot(a.sx + k * .34, a.sy + k * .42, k * 1.18, [0, 0, 0], .55 * al, true, false, .45); P.push(a.sx, a.sy, k, 0, 9, smooth(.1, .5, a.heat), 0, 0, 1, 1, 1, al, a.sd % 1, lum, 0, 0); continue; }
           if (r > 3.2) {
-            const n = a.hub ? 7 : kids ? 4 : 2, len = r * (a.hub ? 1.75 : kids ? 1.6 : 1.75) * lerp(1, .8, g.dry), base = a.sd * 5;
+            const n = kids ? 4 : 2, len = r * (kids ? 1.6 : 1.75) * lerp(1, .8, g.dry), base = a.sd * 5;
             for (let i = 0; i < n; i++) {
               const k = i / n, j = rnd(), up = smooth(k * .45, k * .45 + .55, a.grow), pop = up * (1 + .25 * Math.sin(up * Math.PI)), l = len * lerp(1, .72, k) * lerp(.92, 1.08, j) * pop; if (l < 1.5) continue;
               const q = base + i * GA + W * .075 * (1 + k) + Math.sin(t * 2.1 + i * 1.7 + a.sd) * .012, bend = (rnd() - .5) * .34 + W * .07 + g.dry * (j - .5) * .7, m = GREEN[(i + (a.sd * 10 | 0)) % 4], br = lerp(.78, 1.28, k) * lerp(.9, 1.1, rnd());

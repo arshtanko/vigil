@@ -3,6 +3,32 @@ import VigilCore
 
 /// Starts the adapters and distributes changes. Works only while the screen is open.
 final class Engine {
+  struct AdapterInfo { let id: String, name: String, own: Bool }
+  struct AdapterSpec { let id: String, name: String, make: (TimeInterval) -> Adapter }
+
+  static let builtinSpecs: [AdapterSpec] = [
+    AdapterSpec(id: "claude-code", name: "Claude Code") { ClaudeCodeAdapter(keep: $0) },
+    AdapterSpec(id: "antigravity", name: "Antigravity") { AntigravityAdapter(keep: $0) },
+    AdapterSpec(id: "codex", name: "Codex") { CodexAdapter(keep: $0) },
+    AdapterSpec(id: "opencode", name: "OpenCode") { OpenCodeAdapter(keep: $0) },
+    AdapterSpec(id: "gemini-cli", name: "Gemini CLI") { GeminiCLIAdapter(keep: $0) },
+    AdapterSpec(id: "cursor", name: "Cursor") { CursorAdapter(keep: $0) },
+    AdapterSpec(id: "cline", name: "Cline") { ClineAdapter(variant: .cline, keep: $0) },
+    AdapterSpec(id: "roo-code", name: "Roo Code") { ClineAdapter(variant: .rooCode, keep: $0) },
+    AdapterSpec(id: "goose", name: "Goose") { GooseAdapter(keep: $0) },
+    AdapterSpec(id: "pi", name: "Pi") { PiAdapter(keep: $0) },
+    AdapterSpec(id: "copilot-cli", name: "Copilot CLI") { CopilotCLIAdapter(keep: $0) },
+    AdapterSpec(id: "hermes", name: "Hermes") { HermesAdapter(keep: $0) },
+    AdapterSpec(id: "aider", name: "Aider") { AiderAdapter(keep: $0) },
+  ]
+
+  static func availableAdapters(library: Library) -> [AdapterInfo] {
+    let own = library.adapters(path: { "" }).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    let custom = Set(own.map(\.id))
+    let base = builtinSpecs.filter { !custom.contains($0.id) }.map { AdapterInfo(id: $0.id, name: $0.name, own: false) }
+    return base + own.map { AdapterInfo(id: $0.id, name: $0.name, own: true) }
+  }
+
   let store: Store
   var onChange: (Store.Change) -> Void = { _ in }
   private let adapters: [Adapter]
@@ -13,8 +39,12 @@ final class Engine {
     store = Store(keep: keep, keepOpen: config.keepOpen)
     let own = library.adapters { Shell.path }
     for a in own { let id = a.id; a.onProblem = { log(tr("Adapter {0}: {1}", id, $0)) } }
-    // A custom adapter with id claude-code replaces the built-in one
-    adapters = (own.contains { $0.id == "claude-code" } ? [] : [ClaudeCodeAdapter(keep: keep)]) + own
+    // A custom adapter with the same id replaces the built-in one
+    let custom = Set(own.map(\.id))
+    let builtin = Self.builtinSpecs
+      .filter { !custom.contains($0.id) && config.isAdapterEnabled($0.id) }
+      .map { $0.make(keep) }
+    adapters = builtin + own.filter { config.isAdapterEnabled($0.id) }
   }
 
   init(adapters: [Adapter], keep: TimeInterval) { store = Store(keep: keep); self.adapters = adapters }

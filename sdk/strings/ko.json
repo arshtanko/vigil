@@ -36,5 +36,8 @@
  "after a day": "하루 후",
  "Keep open chats": "열린 채팅 유지",
  "waiting for a background process": "백그라운드 프로세스 대기 중",
- "forked from “{0}”": "“{0}”에서 분기됨"
+ "forked from “{0}”": "“{0}”에서 분기됨",
+ "Harnesses": "하네스",
+ "Enable all": "모두 켜기",
+ "Disable all": "모두 끄기"
 }

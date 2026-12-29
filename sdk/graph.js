@@ -150,6 +150,19 @@ void main(){vec3 g=texture(glow,uv).rgb;vec2 q=uv*res;
     const born = (s) => { const a = { s, st: 'queue', t: 0, front: 1, base: 0, from: 0, dis: 0, grow: 0, flash: 0, spin: (s.sd * 7) % 60, sd: s.sd, hl: 0, askE: 0, lum: 1, hub: !!s.hub, kids: [], r: 0, name: s.id }; for (const k of KEYS) a[k] = 0; A.push(a); return a; };
     const measure = (t) => { const S = t.S = []; const walk = (s, d) => { s.d = d; S.push(s); s.sub = 1; s.lv = 0; s.low = d; for (const k of s.kids) { walk(k, d + 1); if (!k.fork) s.sub += k.sub; s.lv += k.lv; s.low = Math.max(s.low, k.low); } s.lv = s.lv || 1; }; walk(t.root, 0);
       for (const s of S) { s.r = (17 + 9 * Math.pow(s.sub, .44)) * s.j * (s.d ? 1 : lerp(1, 1.4, smooth(3, 16, s.sub))); s.len = s.p ? s.r + s.p.r + 50 * s.g + (s.sub > 6 ? 26 : 0) + (s.fork ? 54 : 0) : 0; s.a.kids = s.kids.map((k) => k.a); s.a.parent = s.p ? s.p.a : null; s.a.depth = s.d; s.a.root = t.root.a; } };
+    // A link leaves the agent in the direction the previous one arrived, so a long branch reads as one line. Returns the curve's control point
+    const curve = (px, py, x, y, gx, gy) => { const dx = x - px, dy = y - py, d = Math.hypot(dx, dy) || 1, g = Math.hypot(gx, gy); let ux = dx / d, uy = dy / d; if (g && (gx * dx + gy * dy) / g >= .1 * d) { ux = gx / g; uy = gy / g; } return [px + lerp(dx / d, ux, .8) * d * .5, py + lerp(dy / d, uy, .8) * d * .5]; };
+    // A link pushes other agents off its path: otherwise a long one, to a fork above all, runs through a neighbor. O is sorted by x
+    const clear = (O, s, k) => {
+      const p = s.p, o = p.p, [qx, qy] = curve(p.x, p.y, s.x, s.y, o ? p.x - o.x : 0, o ? p.y - o.y : 0), gap = 20, far = O.big + gap, x0 = Math.min(p.x, s.x, qx) - far, x1 = Math.max(p.x, s.x, qx) + far, y0 = Math.min(p.y, s.y, qy) - far, y1 = Math.max(p.y, s.y, qy) + far;
+      let lo = 0, hi = O.length; while (lo < hi) { const m = lo + hi >> 1; if (O[m].x < x0) lo = m + 1; else hi = m; }
+      for (; lo < O.length && O[lo].x <= x1; lo++) {
+        const b = O[lo]; if (b === s || b === p || b.y < y0 || b.y > y1) continue; let best = 1e9, bx = 0, by = 0, bt = 0;
+        for (let i = 1; i < 10; i++) { const t = i / 10, u = 1 - t, dx = b.x - (u * u * p.x + 2 * u * t * qx + t * t * s.x), dy = b.y - (u * u * p.y + 2 * u * t * qy + t * t * s.y), d = dx * dx + dy * dy; if (d < best) { best = d; bx = dx; by = dy; bt = t; } }
+        const d = Math.sqrt(best) || 1, m = b.r + gap; if (d >= m) continue; const f = (m - d) / d * k, e = bt * s.w + (1 - bt) * p.w, w = e / (e + b.w);
+        b.x += bx * f * w; b.y += by * f * w; s.x -= bx * f * (1 - w) * bt; s.y -= by * f * (1 - w) * bt; p.x -= bx * f * (1 - w) * (1 - bt); p.y -= by * f * (1 - w) * (1 - bt);
+      }
+    };
     // New tree: radial layout with no crossings, then springs. In the old one, newcomers land in the widest gap, the rest barely shift
     const settle = (t) => {
       measure(t); const S = t.S, all = t.fresh, rnd = mk(hash(t.root.id));
@@ -164,14 +177,15 @@ void main(){vec3 g=texture(glow,uv).rgb;vec2 q=uv*res;
       }
       for (const s of S) s.w = s.sub * (s.fresh && !all ? .15 : 1);
       const pull = (a, b, want, k, only) => { const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1; if (only && d >= want) return; const f = (d - want) / d * k, w = b.w / (a.w + b.w); a.x += dx * f * w; a.y += dy * f * w; b.x -= dx * f * (1 - w); b.y -= dy * f * (1 - w); };
-      const T = (all ? 200 : 90) * (S.length > 400 ? .7 : 1); for (let i = 0; i < T; i++) {
+      const big = S.reduce((q, s) => Math.max(q, s.r), 0), T = (all ? 200 : 90) * (S.length > 400 ? .7 : 1); for (let i = 0; i < T; i++) {
         for (const s of S) if (s.p) { pull(s.p, s, s.len, .3); if (s.p.p) pull(s.p.p, s, (s.len + s.p.len) * .93, .34, true); }
-        const O = S.slice().sort((a, b) => a.x - b.x); for (let n = 0; n < O.length; n++) { const a = O[n]; for (let j = n + 1; j < O.length; j++) { const b = O[j], dx = b.x - a.x; if (dx > 330) break; const m = a.r + b.r + 40, dy = b.y - a.y; if (dx > m || dy > m || dy < -m || dx * dx + dy * dy >= m * m || b.p === a || a.p === b) continue; pull(a, b, m, .5, true); } }
+        const O = S.slice().sort((a, b) => a.x - b.x); if (S.length < 300 || i > T * .3 && (i & 1 || i > T - 8)) { O.big = big; for (const s of S) if (s.p) clear(O, s, .6); O.sort((a, b) => a.x - b.x); }
+        for (let n = 0; n < O.length; n++) { const a = O[n]; for (let j = n + 1; j < O.length; j++) { const b = O[j], dx = b.x - a.x; if (dx > 330) break; const m = a.r + b.r + 40, dy = b.y - a.y; if (dx > m || dy > m || dy < -m || dx * dx + dy * dy >= m * m || b.p === a || a.p === b) continue; pull(a, b, m, .5, true); } }
       }
       for (const s of S) s.fresh = false;
       // The tree's center shifts together with its position, so nothing jumps on screen
       const c = S.reduce((q, s) => [q[0] + s.x / S.length, q[1] + s.y / S.length], [0, 0]); let R = 0; for (const s of S) { s.x -= c[0]; s.y -= c[1]; R = Math.max(R, Math.hypot(s.x, s.y) + s.r); } if (!all) { t.x += c[0]; t.y += c[1]; }
-      t.R = R + 40; const g = Math.max(64, R / 9), m = new Map(); for (const s of S) { const X = Math.round(s.x / g), Y = Math.round(s.y / g); m.set(X + '_' + Y, [X * g, Y * g]); } t.C = [...m.values()]; t.g = g * .6 + 34;
+      t.R = R + 40; const g = Math.max(64, R / 9), m = new Map(); for (const s of S) { const X = Math.round(s.x / g), Y = Math.round(s.y / g); m.set(X + '_' + Y, [X * g, Y * g]); if (s.p) for (const t of [.33, .67]) { const X = Math.round(lerp(s.p.x, s.x, t) / g), Y = Math.round(lerp(s.p.y, s.y, t) / g); m.set(X + '_' + Y, [X * g, Y * g]); } } t.C = [...m.values()]; t.g = g * .6 + 34;
     };
     const overlap = (u, v) => {
       const X = v.x - u.x, Y = v.y - u.y, r = u.R + v.R; if (X * X + Y * Y > r * r) return null; const m = u.g + v.g; let best = 0, bx = 0, by = 0;
@@ -244,8 +258,7 @@ void main(){vec3 g=texture(glow,uv).rgb;vec2 q=uv*res;
       for (const b of bits) { b.l += dt / b.d; b.x += b.vx * dt; b.y += b.vy * dt; } bits = bits.filter((b) => b.l < 1);
     };
 
-    // A link leaves the agent in the direction the previous one arrived, so a long branch reads as one line
-    const bend = (a) => { const p = a.parent; if (!p) return; const dx = a.sx - p.sx, dy = a.sy - p.sy, d = Math.hypot(dx, dy) || 1; let ux = dx / d, uy = dy / d; if (p.parent) { const gx = p.sx - p.parent.sx, gy = p.sy - p.parent.sy, g = Math.hypot(gx, gy) || 1; ux = gx / g; uy = gy / g; if (ux * dx + uy * dy < .1 * d) { ux = dx / d; uy = dy / d; } } a.qx = p.sx + lerp(dx / d, ux, .8) * d * .5; a.qy = p.sy + lerp(dy / d, uy, .8) * d * .5; };
+    const bend = (a) => { const p = a.parent, o = p && p.parent; if (p) [a.qx, a.qy] = curve(p.sx, p.sy, a.sx, a.sy, o ? p.sx - o.sx : 0, o ? p.sy - o.sy : 0); };
     const place = () => {
       const z = cam.z, k = lerp(.66, 1, smooth(.12, .72, z)); G.near = smooth(.34, .56, z);
       for (const a of A) {

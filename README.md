@@ -20,7 +20,7 @@ You need macOS 13 or newer and Command Line Tools.
 open dist/Vigil.app
 ```
 
-The icon appears in the menu bar. Also there: choosing a visual, the folder with visuals and adapters, settings, and launch at login.
+The icon appears in the menu bar. Also there: choosing a visual, enabling or disabling harnesses, the folder with visuals and adapters, settings, and launch at login.
 
 ## Demo
 
@@ -36,17 +36,27 @@ The scene writes files in the Claude Code format to a temporary folder, and then
 
 ## What you see
 
-Claude Code is built in right now: chats from the Claude app, sessions in the terminal, and their subagents at any depth. Vigil only reads Claude Code's files on this Mac; you don't need to configure anything.
+Built-in adapters watch local session files read-only — no configuration or hooks required:
 
-A click leads to:
+| harness | where Vigil reads | subagents / forks | click opens |
+|---|---|---|---|
+| **Claude Code** | `~/.claude/sessions/`, `~/.claude/projects/`, Claude Desktop | subagents (any depth), forks | Claude app, terminal tab, or `claude --resume` |
+| **Antigravity** | `~/.gemini/antigravity/conversation_summaries.db` (and `antigravity-cli`), `brain/*/…/transcript.jsonl` | subagents (`parent_conversation_id`) | `antigravity://file/...` or terminal tab |
+| **OpenAI Codex** | `~/.codex/state_*.sqlite`, `~/.codex/sessions/`, `session_index.jsonl` | subagents (`thread_spawn_edges`), forks | terminal tab or `codex resume` |
+| **OpenCode** | `~/.local/share/opencode/opencode.db` (and legacy `storage/`) | subagents (`parent_id`) | terminal tab or `opencode -s` |
+| **Gemini CLI** | `~/.gemini/tmp/*/chats/session-*.jsonl` (and `.json`) | — | terminal tab or `gemini --resume` |
+| **Cursor** | Cursor `state.vscdb` (`cursorDiskKV`) and `~/.cursor/chats/` | subagents, forks | `cursor://`, terminal tab, or `cursor-agent --resume` |
+| **Cline** | VS Code / Cursor `saoudrizwan.claude-dev/tasks/` and `~/.cline/data/tasks/` | — | `vscode://`, `cursor://`, or `cline task open` |
+| **Roo Code** | VS Code / Cursor `rooveterinaryinc.roo-cline/tasks/` | subagent task trees (`parentTaskId`) | `vscode://` or `cursor://` |
+| **Goose** | `~/.local/share/goose/sessions/sessions.db` (and legacy `.jsonl`) | subagents (`parent_session_id`) | terminal tab or `goose session -r` |
+| **Pi** | `~/.pi/agent/sessions/*/*.jsonl` | forks (`parentSession`) | terminal tab or `pi --session` |
+| **GitHub Copilot CLI** | `~/.copilot/session-state/*/events.jsonl` and `workspace.yaml` | subagents (`subagent.started`) | terminal tab or `copilot --resume` |
+| **Hermes Agent** | `~/.hermes/state.db` and `profiles/*/state.db` | subagents & forks (`parent_session_id`) | terminal tab or `hermes --resume` |
+| **Aider** | running `aider` processes and `<repo>/.aider.chat.history.md` | — | terminal tab or `aider --restore-chat-history` |
 
-| where the agent runs | what opens |
-|---|---|
-| Claude app | this chat |
-| iTerm2 or Terminal | the tab with this session; the first time, macOS will ask for permission |
-| another terminal or editor | the app itself, without choosing a tab |
-| closed session from a terminal | new window with `claude --resume` |
-| subagent | the chat of whoever started it |
+A subagent opens the chat of whoever started it. Any built-in adapter can be overridden by placing a custom adapter with the same `id` in `~/Library/Application Support/Vigil/adapters/`.
+
+Built-in visuals: **Nodes**, **Porcelain** and **Garden**.
 
 ## Your own visual
 
@@ -56,7 +66,7 @@ Visuals have no network access, so the names of your chats never leave the machi
 
 ## Another agent
 
-Codex, Antigravity, OpenCode and any other agent connect through an adapter: a program in any language that prints the list of agents in JSON format. The format is described in [AGENTS.md](AGENTS.md), and you can also ask an agent to write it. All connected agents are visible on one screen.
+Any other agent connects through an adapter: a program in any language that prints the list of agents in JSON format. The format is described in [AGENTS.md](AGENTS.md), and you can also ask an agent to write it. All connected agents are visible on one screen.
 
 The `skills` folder has two skills for Claude Code: `vigil-connect` connects a new agent, `vigil-visual` makes a visual. Copy them to `~/.claude/skills`, and then it's enough to ask: "connect Codex to Vigil".
 
@@ -73,6 +83,7 @@ Unlike a visual, an adapter is an ordinary program with your permissions. Instal
 | `keepHours` | `3` | how many hours before a finished agent disappears; in the menu, **Remove finished agents** |
 | `keepOpen` | `false` | `true` — keep open chats; don't remove them |
 | `fadeMinutes` | `20` | how many minutes it takes to fade |
+| `disabledAdapters` | `[]` | list of adapter ids to disable; in the menu, **Harnesses** |
 | `settings` | `{}` | visual settings: `{"nodes": {…}}` |
 
 ## Commands

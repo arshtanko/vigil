@@ -36,5 +36,8 @@
  "after a day": "po dobie",
  "Keep open chats": "Zachowaj otwarte czaty",
  "waiting for a background process": "czeka na proces w tle",
- "forked from “{0}”": "odgałęzienie od „{0}”"
+ "forked from “{0}”": "odgałęzienie od „{0}”",
+ "Harnesses": "Harnessy",
+ "Enable all": "Włącz wszystkie",
+ "Disable all": "Wyłącz wszystkie"
 }

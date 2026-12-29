@@ -13,7 +13,7 @@ vigil.graph(document.querySelector('canvas'), ({ settings }) => ({
       ctx.beginPath(); ctx.moveTo(a.parent.sx, a.parent.sy); ctx.quadraticCurveTo(a.qx, a.qy, a.sx, a.sy); ctx.stroke();
     }
     for (const a of scene.A) {
-      ctx.globalAlpha = (1 - a.dis) * (.35 + .65 * a.heat); ctx.fillStyle = a.st === 'ask' ? settings.accent : COLOR[a.st];
+      ctx.globalAlpha = (1 - a.dis) * (.35 + .65 * a.heat); ctx.fillStyle = a.hub ? '#b48ead' : a.st === 'ask' ? settings.accent : COLOR[a.st]; // hub = project root, not an agent: a color no state uses
       ctx.beginPath(); ctx.arc(a.sx, a.sy, a.rs * (1 + .15 * a.flash), 0, 7); ctx.fill();
       if (a.ask > .05) { ctx.globalAlpha = a.ask; ctx.strokeStyle = settings.accent; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(a.sx, a.sy, a.rs * 1.8 + 2, 0, 7); ctx.stroke(); }
     }

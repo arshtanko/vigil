@@ -4,13 +4,14 @@ set -e; cd "${0:A:h}"
 swift build -c release --product Vigil
 app=dist/Vigil.app; rm -rf $app; mkdir -p $app/Contents/{MacOS,Resources}
 cp .build/release/Vigil $app/Contents/MacOS/Vigil
-cp -R sdk visuals templates skills AGENTS.md $app/Contents/Resources/
+cp -R sdk visuals templates skills AGENTS.md assets/AppIcon.icns $app/Contents/Resources/
 cat > $app/Contents/Info.plist <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>app.vigil.Vigil</string>
   <key>CFBundleName</key><string>Vigil</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleExecutable</key><string>Vigil</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>

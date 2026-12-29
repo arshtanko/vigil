@@ -49,6 +49,21 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let all = library.visuals(), sub = NSMenu(); for v in all { let i = add(sub, v.name, #selector(pick)); i.representedObject = v.id; i.state = v.id == config.visual ? .on : .off }
     sub.addItem(.separator()); _ = add(sub, tr("Ask an agent for a new visual…"), #selector(brief))
     add(menu, tr("Visual"), nil).submenu = sub
+    let harnesses = NSMenu(); harnesses.autoenablesItems = false
+    let available = Engine.availableAdapters(library: library)
+    var customDivided = false
+    for a in available {
+      if a.own && !customDivided { harnesses.addItem(.separator()); customDivided = true }
+      let i = add(harnesses, a.name, #selector(toggleAdapter))
+      i.representedObject = a.id
+      i.state = config.isAdapterEnabled(a.id) ? .on : .off
+    }
+    harnesses.addItem(.separator())
+    let allEnabled = available.allSatisfy { config.isAdapterEnabled($0.id) }
+    let allDisabled = available.allSatisfy { !config.isAdapterEnabled($0.id) }
+    let enableAll = add(harnesses, tr("Enable all"), #selector(enableAllAdapters)); enableAll.isEnabled = !allEnabled
+    let disableAll = add(harnesses, tr("Disable all"), #selector(disableAllAdapters)); disableAll.isEnabled = !allDisabled
+    add(menu, tr("Harnesses"), nil).submenu = harnesses
     let stay = NSMenu(); for (hours, title) in [(0.25, tr("after 15 minutes")), (1, tr("after an hour")), (3, tr("after 3 hours")), (12, tr("after 12 hours")), (24, tr("after a day"))] { let i = add(stay, title, #selector(keep)); i.representedObject = hours; i.state = hours == config.keepHours ? .on : .off }
     stay.addItem(.separator()); add(stay, tr("Keep open chats"), #selector(keepOpen)).state = config.keepOpen ? .on : .off
     add(menu, tr("Remove finished agents"), nil).submenu = stay
@@ -59,6 +74,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   @objc private func demo() { reload(); if !stage.isOpen { stage.open(config, demo: Demo(config)) } }
   @objc private func pick(_ i: NSMenuItem) { save("visual", i.representedObject as! String) }
+  @objc private func toggleAdapter(_ i: NSMenuItem) {
+    let id = i.representedObject as! String
+    var next = config.disabledAdapters
+    if next.contains(id) { next.remove(id) } else { next.insert(id) }
+    save("disabledAdapters", next.sorted())
+  }
+  @objc private func enableAllAdapters() { save("disabledAdapters", [String]()) }
+  @objc private func disableAllAdapters() { save("disabledAdapters", Engine.availableAdapters(library: library).map(\.id).sorted()) }
   @objc private func keep(_ i: NSMenuItem) { save("keepHours", i.representedObject as! Double) }
   @objc private func keepOpen() { save("keepOpen", !config.keepOpen) }
   /// A task for the person's agent: with paths to the instructions and the command of this exact copy of the app
@@ -70,7 +93,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   @objc private func folder() { for d in ["visuals", "adapters"] { try? FileManager.default.createDirectory(at: library.user.appendingPathComponent(d), withIntermediateDirectories: true) }; NSWorkspace.shared.open(library.user) }
   @objc private func settings() {
-    if !FileManager.default.fileExists(atPath: file.path) { save("hotkey", config.hotkey); save("visual", config.visual); save("keepHours", config.keepHours); save("fadeMinutes", config.fadeMinutes) }
+    if !FileManager.default.fileExists(atPath: file.path) { save("hotkey", config.hotkey); save("visual", config.visual); save("keepHours", config.keepHours); save("fadeMinutes", config.fadeMinutes); save("disabledAdapters", config.disabledAdapters.sorted()) }
     NSWorkspace.shared.open([file], withApplicationAt: URL(fileURLWithPath: "/System/Applications/TextEdit.app"), configuration: NSWorkspace.OpenConfiguration())
   }
   @objc private func login() { do { if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() } } catch { alert(error.localizedDescription) } }
