@@ -2,6 +2,10 @@
 
 A full-screen display that shows what your agents are doing. It opens with a keyboard shortcut instead of the screensaver and keeps the Mac from sleeping.
 
+[![Vigil demo: agents appear, start subagents, ask a question, finish and fade](assets/demo.gif)](https://arshtanko.github.io/vigil/assets/demo.mp4)
+
+[Watch the full demo](https://arshtanko.github.io/vigil/assets/demo.mp4) (1 min 14 s)
+
 - **⌃⌥L** — open and close, **Esc** — close.
 - Hover over an agent — its name and what it is doing appear. Click — its chat opens.
 - Scroll or pinch to zoom, drag to move.
